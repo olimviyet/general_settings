@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Installs HashiCorp Vault on Ubuntu WSL, configures a Transit unsealer on port 8201,
-# and configures the primary Vault service on port 8200 to auto-unseal on startup.
+# auto-unseals the primary Vault service on port 8200, and enables the KV v2 secrets engine.
 
 if [ "$(ps -p 1 -o comm=)" != "systemd" ]; then
   echo "Enabling systemd in /etc/wsl.conf..."
@@ -18,7 +18,7 @@ echo "1/5 Installing HashiCorp Vault..."
 sudo apt-get update -qq
 sudo apt-get install -y -qq wget gpg lsb-release curl jq
 
-if [ ! -f /usr/share/keyrings/hashicorp-archive-keyring.gpg ]; then
+if [ ! -f /usr/share/keyrings/hashicorp-archive-keyring.gpg ]; then  
   wget -qO- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
 fi
 
@@ -161,7 +161,7 @@ for _ in {1..15}; do
   sleep 1
 done
 
-echo "5/5 Initializing primary Vault on port 8200..."
+echo "5/5 Initializing primary Vault on port 8200 and enabling KV v2..."
 MAIN_KEYS="${HOME}/vault-main-keys.json"
 MAIN_INIT=$((VAULT_ADDR="${MAIN_ADDR}" vault status -format=json 2>/dev/null || true) | jq -r '.initialized // false')
 
@@ -173,8 +173,11 @@ fi
 RECOVERY_KEY=$(jq -r '.recovery_keys_b64[0]' "${MAIN_KEYS}")
 ROOT_TOKEN=$(jq -r '.root_token' "${MAIN_KEYS}")
 
+# Enable KV v2 secrets engine at secret/ (idempotent)
+VAULT_ADDR="${MAIN_ADDR}" VAULT_TOKEN="${ROOT_TOKEN}" vault secrets enable -path=secret kv-v2 2>/dev/null || true
+
 echo ""
-echo "✅ Both Vault services are up and primary Vault is auto-unsealed!"
+echo "✅ Both Vault services are up, auto-unsealed, and KV v2 is enabled at secret/!"
 echo "🌐 Vault UI / API : http://localhost:8200"
 echo "🔑 Recovery Key   : ${RECOVERY_KEY}"
 echo "🎫 Root Token     : ${ROOT_TOKEN}"
